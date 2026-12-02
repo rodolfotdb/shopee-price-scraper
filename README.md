@@ -183,9 +183,17 @@ for "what is on offer", not for "the price of this item".
 
 ### Arbitrary items and keyword search: the Affiliate Open API
 
-`shopee/affiliate.py` is the stable path: the official affiliate GraphQL API returns price
-and sales for any item and **searches by keyword**. It is free; join at
-<https://affiliate.shopee.com.br/> and generate App ID/Secret under *Open API*, then:
+`shopee/affiliate.py` is the path for the two things scraping cannot do: price of an
+item that is not in a feed, and **keyword search**. It is free; join at
+<https://affiliate.shopee.com.br/> and generate App ID/Secret under *Open API*.
+
+> **Not validated end to end.** What is verified is the auth scheme only: sent to
+> production with a fake appid, the API answers `10035` ("no access to the Open API
+> platform") instead of `10020` ("invalid header"), so the signature format is right and
+> only access is missing. The GraphQL document below (`productOfferV2` with these field
+> names) was never run with real credentials — check the field list in your panel and trim
+> it if the API answers "Cannot query field". Treat `offer()`/`search()` as untested until
+> the first successful call.
 
 ```bash
 export SHOPEE_AFFILIATE_APP_ID=... SHOPEE_AFFILIATE_APP_SECRET=...
