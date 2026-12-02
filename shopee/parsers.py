@@ -267,6 +267,7 @@ def parse_product(html, blob, country):
         "reviews_count": number(item.get("cmt_count")),
         "likes_count": number(item.get("liked_count")),
         "description": _description(record, item),
+        "image": image(country, (item.get("images") or (record.get("product_images") or {}).get("images") or [None])[0]),
         "images": images(country, item.get("images") or (record.get("product_images") or {}).get("images")),
         "videos": _videos(item),
         "variations": _variations(country, item),
