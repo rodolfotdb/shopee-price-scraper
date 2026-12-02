@@ -2,6 +2,14 @@
 
 Shopee Scraper is a **free and open-source** scraper that gets you **unlimited** detailed Shopee data for free.
 
+> **This fork adds a price layer.** Upstream returns `price: null` on
+> `/products/details`, because Shopee serves price from a gated XHR. `shopee/price.py`
+> fills it from the surfaces that are open, records which source answered, and
+> `shopee/affiliate.py` wires the official Affiliate Open API for arbitrary items and
+> keyword search. Measured facts and the setup are in
+> [Price: where the number comes from](#-price-where-the-number-comes-from-this-fork).
+> Original project: [omkarcloud/shopee-scraper](https://github.com/omkarcloud/shopee-scraper) (MIT).
+
 ## ✨ What Can I Get?
 
 - 🛍️ **Full product listings across 9 Shopee markets** — title, description, images, variations, SKUs, attributes & shop
@@ -130,6 +138,70 @@ All 10 endpoints are now live at `http://localhost:8000`.
 | Categories | `/categories/list` | The full category tree with IDs and links |
 
 Every endpoint takes a `country` parameter: `sg`, `my`, `th`, `vn`, `ph`, `id`, `tw`, `br` or `mx`.
+
+## 💰 Price: where the number comes from (this fork)
+
+`/products/details` reads the server-rendered `mfe-initial-data` blob. In that blob
+Shopee ships `item.price = null`, `price_min`, `price_max`, `stock` and `sold` as null too —
+the live values come from the gated `pdp/get_pc` XHR. So upstream's price is always null,
+and that is not a parser bug.
+
+Every surface that carries a price per item sits behind the same anti-fraud gate
+(`error 90309999`): `pdp/get_pc`, `search/search_items` (by keyword **and** by shop),
+`recommend/recommend`, `shop/get_shop_tab`, `item/get`. Two are open, and they are the
+only two:
+
+| Open source | Items with price | Pagination |
+|---|---|---|
+| `homepage/get_daily_discover` | 99 per market | **no** — `offset > 0` answers empty |
+| `flash_sale/flash_sale_get_items` | 49 per page/session | yes, shuffled; **upcoming sessions carry prices too** |
+
+`shopee/price.py` turns that into an answer with the source attached:
+
+```python
+from shopee.price import price_of, index
+
+price_of("br", 427106553, 58216146402)
+# {'price': 130.06, 'price_before_discount': 220.5, 'currency': 'BRL', 'stock': 177,
+#  'sold_count': 28509, 'rating': {'average': 4.92, 'count': 17308},
+#  'source': 'feed:flash_sale'}
+
+price_of("br", 1, 2, motivo=True)     # explanation instead of a silent null
+index("br")                            # {item_id: record} from the open feed
+```
+
+The ladder is `get_pc → feed → browser`. `get_pc` is a single attempt with no retry
+(insisting only burns the IP). `browser` is opt-in and **currently does not pass** on
+Shopee BR: chromium, headful Chrome and a persistent profile all land on
+`/verify/traffic/error` (0/3 measured). `/products/details` calls the layer for you and
+adds `price_source`; when nothing has the item the price stays null and
+`price_unavailable` says why.
+
+Measured on `br`: **20/20** items from the feed got a price at 0.23 s each; items outside
+the feed got none. The open feed covers roughly 300–500 rotating items per market — good
+for "what is on offer", not for "the price of this item".
+
+### Arbitrary items and keyword search: the Affiliate Open API
+
+`shopee/affiliate.py` is the stable path: the official affiliate GraphQL API returns price
+and sales for any item and **searches by keyword**. It is free; join at
+<https://affiliate.shopee.com.br/> and generate App ID/Secret under *Open API*, then:
+
+```bash
+export SHOPEE_AFFILIATE_APP_ID=... SHOPEE_AFFILIATE_APP_SECRET=...
+```
+
+```python
+from shopee.affiliate import offer, search
+
+offer("br", item_id=58216146402, shop_id=427106553)
+search("br", "capacete", limit=20)      # keyword search with prices
+```
+
+Auth is `Authorization: SHA256 Credential=<appid>, Timestamp=<unix int>, Signature=<hex>`
+where the signature is `sha256(appid + timestamp + payload_json + secret)`. Without
+credentials both functions raise `AffiliateNotConfigured` — they fail loudly, never
+silently.
 
 ## 🔍 Exploring Parameters
 

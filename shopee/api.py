@@ -129,11 +129,15 @@ def _product_record(country, product):
     return record
 
 
-def product_details(country, product):
+def product_details(country, product, with_price=True):
     """The server-rendered product copy (title, description, images,
     variations, models, attributes, categories, services, shipping facts)
-    plus the shop's profile. Price, stock, sold count, rating and review
-    count are null: Shopee only serves them to logged-in sessions."""
+    plus the shop's profile.
+
+    Price, stock, sold count and rating are not in that copy: Shopee serves
+    them elsewhere, behind the anti-fraud gate. With `with_price` (default) a
+    second attempt fills them from `shopee.price` and records where they came
+    from under `price_source`; when no source has the item they stay null."""
     record = cached_call("shopee.product", {"country": country, "product": product}, _product_record,
                          ttl.PRODUCT_CACHE)
     record = dict(record)
@@ -142,6 +146,18 @@ def product_details(country, product):
         "id", "name", "username", "link", "location", "is_official_shop", "is_shopee_verified",
         "is_preferred_plus_seller", "rating", "followers_count", "items_count", "response_rate_percent",
         "last_active_at", "joined_at")}
+    if with_price and record.get("price") is None:
+        from shopee import price as price_mod      # import tardio: price importa api
+        achado, motivo = price_mod.price_of(country, record["shop_id"], record["id"], motivo=True)
+        if achado.get("price") is not None:
+            for campo in ("price", "price_before_discount", "currency", "stock",
+                          "sold_count", "rating"):
+                if achado.get(campo) is not None:
+                    record[campo] = achado[campo]
+            record["price_source"] = achado.get("source")
+        else:
+            record["price_source"] = None
+            record["price_unavailable"] = motivo
     return record
 
 

@@ -3,3 +3,6 @@ cheroot
 curl_cffi
 marshmallow
 pytest
+# opcional: so a fonte "browser" de shopee/price.py precisa disto
+# (pip install patchright && patchright install chromium)
+# patchright
